@@ -1,12 +1,12 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js';
 import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js';
 import {getFirestore,doc,getDoc,runTransaction,serverTimestamp,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js';
-import {mountAgreementForm} from './agreement-form.mjs';
-import {isBandAgreement} from './agreement-model.mjs';
-import {profileValues,profileDocuments,canSign} from './profile-model.mjs';
+import {mountAgreementForm} from './agreement-form.mjs?v=20261225';
+import {isBandAgreement} from './agreement-model.mjs?v=20261225';
+import {profileValues,profileDocuments,canSign} from './profile-model.mjs?v=20261225';
 import {registrationLink} from './invitation-link.mjs';
 import {mountProgress} from './progress.mjs';
-import {pickDraftData,DRAFT_FIELDS} from './draft-data.mjs?v=20261112-contracttypes1';
+import {pickDraftData,DRAFT_FIELDS} from './draft-data.mjs?v=20261225';
 import {buttonBusy} from './interaction-ui.mjs';
 import {sendContractNotification} from './contract-notification.mjs?v=20261112-contracttypes1';
 import {canCountersign,labelSignatureData} from './label-signature.mjs';
@@ -123,7 +123,8 @@ async function loadAccount(user){
     const admin=profile?.role==='admin'&&profile.active===true;
     if(profile&&(profile.active!==true||(!admin&&profile.role!=='artist')))throw Error('Esta cuenta no tiene acceso activo.');
     let artist=null;
-    if(profile?.artistId){const a=await getDoc(doc(db,'artists',profile.artistId));if(token!==generation)return;artist=a.exists()?a.data():null;if(artist?.active===false)throw Error('El perfil artístico está desactivado.');}
+    if(profile?.archiveOnly===true && (loaded.status!=='signed'||!loaded.authorizedUids?.includes(user.uid)||!profile.archiveContractIds?.includes(contractId)))throw Error('Esta cuenta solo permite consultar contratos anteriores.');
+  if(profile?.artistId&&!profile.archiveOnly){const a=await getDoc(doc(db,'artists',profile.artistId));if(token!==generation)return;artist=a.exists()?a.data():null;if(artist?.active===false)throw Error('El perfil artístico está desactivado.');}
     if(!admin)prefill(profile||{},artist||{});
     else {
       let assigned={};
@@ -168,7 +169,7 @@ $('accountVerify').addEventListener('click',async()=>{buttonBusy($('accountVerif
 $('accountRefresh').addEventListener('click',async()=>{buttonBusy($('accountRefresh'),true,'VERIFICANDO EMAIL…');try{await auth.currentUser.reload();await auth.currentUser.getIdToken(true);await loadAccount(auth.currentUser);}catch(e){error(e);}finally{buttonBusy($('accountRefresh'),false);}});
 async function logout(){++generation;resetAccess();form.reset();$('profileName').value='';await signOut(auth);}
 $('accountLogout').addEventListener('click',logout);$('stripLogout').addEventListener('click',logout);
-$('editProfile').addEventListener('click',()=>{gate(true);$('profileEditor').hidden=false;accessHeading('TU PERFIL','Podés corregir tu nombre artístico antes de continuar.');say('');window.scrollTo(0,0);});
+$('editProfile').addEventListener('click',()=>{if(profile?.archiveOnly)return;gate(true);$('profileEditor').hidden=false;accessHeading('TU PERFIL','Podés corregir tu nombre artístico antes de continuar.');say('');window.scrollTo(0,0);});
 $('profileSave').addEventListener('click',async()=>{
   if(busy||!validId)return;const user=auth.currentUser;if(!user?.emailVerified)return;busy=true;buttonBusy($('profileSave'),true,'GUARDANDO PERFIL…');fields.disabled=true;
   try{
@@ -237,6 +238,7 @@ form.addEventListener('submit',async e=>{
       const c=snap.data(),p=u.data();
       if(isBandAgreement(c)!==agreementForm.isBand())throw Error('El tipo de contrato cambió. Recargá y revisá la nueva versión.');
       if(isBandAgreement(c)&&(!c.pageContent?.es||!c.pageContent?.en))throw Error('El sello debe completar ambos idiomas del acuerdo antes de firmar.');
+      if(p?.archiveOnly===true)throw Error('Esta cuenta está en modo de solo lectura.');
       if(!p||p.active!==true||p.role!=='artist')throw Error('Completá tu perfil antes de firmar.');
       const artist=await tx.get(doc(db,'artists',p.artistId));
       if(!artist.exists()||artist.data().active!==true)throw Error('Tu perfil artístico no está activo.');
@@ -246,7 +248,11 @@ form.addEventListener('submit',async e=>{
     });
     editor('signed');unsubscribe();document.querySelector('.shell').style.display='none';document.querySelector('.hero').style.display='none';$('success').style.display='grid';window.scrollTo(0,0);
     const sent=await notifySavedContract('artist',$('successNotification'));$('retryArtistNotification').hidden=sent;
-  }catch(e){$('formError').textContent=e.message||'No se pudo guardar la firma. Intentá nuevamente.';}
+   }catch(e){
+    $('formError').textContent=(e.code==='permission-denied'&&agreementForm.isBand())
+      ? 'No se registró la firma. Consultá al sello para revisar permisos y reglas de acuerdos de banda. No envíes datos de identidad por esta vía.'
+      : e.message||'No se pudo guardar la firma. Intentá nuevamente.';
+  }
   finally{busy=false;buttonBusy($('submitBtn'),false);}
 });
 form.elements.release_date.addEventListener('input',refreshDates);

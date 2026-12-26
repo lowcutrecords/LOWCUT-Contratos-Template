@@ -27,7 +27,7 @@ Los enlaces anteriores sin `?contract=ID` piden una invitación; cada nuevo cont
 
 ## Dominio
 
-El dominio final está pendiente de confirmar. No se incluye un archivo CNAME. Cuando esté listo, configurar el subdominio en GitHub Pages y su CNAME DNS hacia `lowcutrecords.github.io`; actualizar `TEMPLATE_URL` en `contract-model.mjs` del portal. El nombre del repositorio puede conservarse.
+La página se sirve desde GitHub Pages con el dominio indicado en CNAME. Los enlaces del portal conservan los identificadores individuales.
 
 ## Verificación
 
@@ -35,11 +35,11 @@ El dominio final está pendiente de confirmar. No se incluye un archivo CNAME. C
 
 # Acuerdos de banda
 
-La página carga el tipo desde el contrato privado, no desde un parámetro de URL editable. `band_agreement` activa integrantes y representación, sin datos de un lanzamiento. Los registros anteriores conservan el formulario por lanzamiento.
+La página carga el tipo desde el contrato privado, no desde un parámetro de URL editable. `band_agreement` activa integrantes y representación, sin datos de un lanzamiento. La lectura conserva los acuerdos firmados. Los integrantes nuevos se guardan por nombre, uno por línea, sin número de documento. El visor recupera solo el nombre de los anexos anteriores y no modifica el original.
 
 Se requiere texto personalizado completo en español e inglés. La autorización PDF se guarda en el contrato privado (máximo 150 KiB); los avisos no envían su contenido ni los DNI de integrantes. El sello debe revisar la autorización antes de su aceptación.
 
-Coordinar la publicación con el portal y el fragmento de reglas de `LOWCUT-Records-Portal`. Las reglas anteriores que exigen `release_date` deben adaptarse antes de usar el nuevo tipo. Los contratos ya firmados mantienen la copia aceptada y el anexo en modo lectura.
+Coordinar la publicación con el portal y el fragmento de reglas de `LOWCUT-Records-Portal`. Antes de firmar acuerdos de banda, aplicar el fragmento actualizado del portal que valida los nombres sin DNI. No completar datos ficticios para satisfacer reglas antiguas. Los contratos ya firmados mantienen la copia aceptada y el anexo en modo lectura.
 
 Pruebas de lógica: `node --test *.test.mjs`. Las pruebas de reglas se ejecutan desde el repositorio del portal, con un proyecto ficticio en emulador; no usar contratos reales para las pruebas.
 

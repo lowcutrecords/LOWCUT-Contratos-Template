@@ -8,6 +8,7 @@ export function canSign(contract,uid,email){
 export function profileDocuments(user,previous,contract,contractId,name){
   if(!user.emailVerified)throw new Error('Verificá tu email para continuar.');
   if(!name.trim())throw new Error('Completá tu nombre artístico.');
+  if(previous?.archiveOnly===true)throw new Error('Cuenta de solo lectura.');
   if(previous&& (previous.active!==true||previous.role!=='artist'))throw new Error('Esta cuenta no tiene un perfil de artista activo.');
   if(!canSign(contract,user.uid,user.email))throw new Error('La invitación no está disponible para esta cuenta.');
   if(previous&&contract.artistId&&contract.artistId!==previous.artistId)throw new Error('La invitación está asignada a otro perfil artístico.');
