@@ -3,6 +3,11 @@ const labels={legal_name:'Nombre legal',artist_name:'Nombre artístico',email:'E
 export function notificationPayload(id,c,stage='artist'){
   if(c.status!=='signed'||!c.signature?.name)throw Error('El contrato necesita una firma del artista registrada.');
   const url=new URL('https://lowcutrecords.github.io/LOWCUT-Contratos-Template/');url.searchParams.set('contract',id);
+  if(c.templateVersion===1){
+    const types={release_contract:'Lanzamiento',exclusive_artist:'Exclusividad individual',band_agreement:'Exclusividad de banda',partner_agreement:'Partner'};
+    const title=stage==='label'?'FIRMA DEL SELLO':stage==='resend'?'REENVÍO':'FIRMA DE LA CONTRAPARTE';
+    return {_subject:'LOWCUT// · '+title+' · '+types[c.type],message:[title,types[c.type],'Revisión '+c.signature.pageRevision,c.signedAt,c.labelSignature?'Ambas firmas':'Falta la firma del sello',url.href].join('\n'),contract_id:id,contract_url:url.href};
+  }
   const type=stage==='label'?'FIRMA DEL SELLO':stage==='resend'?'REENVÍO DE AVISO':'FIRMA DEL ARTISTA';
   const lines=[type,'Contrato: '+id,'Enlace privado: '+url.href,''];
   if(c.type==='band_agreement')lines.push('Tipo: Acuerdo de banda / exclusividad','Integrantes y autorización: disponibles en el contrato privado.');
@@ -24,4 +29,3 @@ export async function sendContractNotification(id,c,stage='artist',fetchImpl=glo
   }catch(e){if(e.name==='AbortError')throw Error('Formspree tardó demasiado en responder. Podés reenviar el aviso desde el contrato firmado.');throw e;}
   finally{clearTimeout(timer);}
 }
-

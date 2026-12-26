@@ -1,45 +1,23 @@
-# Contratos individuales de LOWCUT
+# Contratos de LOWCUT// Records
 
-Una sola página carga el documento `contracts/{id}` mediante `?contract=ID`. No hace falta crear un repositorio por artista ni renombrar este repositorio.
+## Plantillas del portal
 
-## Flujo
+Los acuerdos nuevos se crean en la sección Contratos del portal. Cada referencia identifica el texto en dos idiomas, las condiciones privadas y la versión. El enlace de firma usa el parámetro `contract`. El enlace por sí solo no concede acceso.
 
-1. En el portal, un admin crea un contrato. Puede elegir un perfil existente o indicar el email de invitación para un artista nuevo. Cada documento tiene su propia disponibilidad y estado de firma.
-2. El destinatario abre el enlace, crea su cuenta o inicia sesión y verifica el email.
-3. Guarda su nombre artístico. Se escriben atómicamente `users/{uid}` y `artists/{artistId}`, y el contrato queda asignado al UID. Los pendientes ya aparecen en su portal.
-4. El formulario completa nombre artístico, artista principal y email desde el perfil. Esos datos del contrato se pueden corregir. El nombre legal se pide por separado. Cambiar el email de contacto del contrato no cambia el email verificado de acceso.
-5. La firma guarda los datos del lanzamiento y una copia del texto aceptado. Al reabrir un firmado, se muestran esos datos y ese texto en modo de lectura, tanto al artista autorizado como al admin.
-6. El admin puede desactivar la disponibilidad. Un firmado conserva su aceptación; «Crear nueva versión» genera otro documento y otro enlace, con firma pendiente. El original se conserva.
+- `release_contract` solicita los datos del lanzamiento, con un mínimo de catorce días de anticipación y detalle por pista para EP y álbumes.
+- `exclusive_artist` solicita los datos del artista y de la persona que firma. El plazo y la remuneración se leen del acuerdo individual.
+- `band_agreement` solicita integrantes y representación. Si hay varias personas, el firmante debe aportar su autorización conjunta.
+- `partner_agreement` utiliza la cuenta privada de partner. La firma puede corresponder a una persona física, una persona jurídica mediante representante o una persona representada. El anexo de campaña, si corresponde, se acepta junto con las condiciones del acuerdo.
 
-## Esquema confirmado
+Cada cuenta nueva requiere invitación y correo verificado. Las cuentas de partner usan el UID en el campo interno `artistId` por compatibilidad y no crean documentos de artista. Una cuenta de artista existente conserva su rol. Se debe invitar a una cuenta compatible con el tipo de contrato.
 
-- `users/{uid}`: `active`, `artistId`, `email`, `name`, `role`. Los usuarios nuevos añaden `registrationContractId` para validar la invitación en las reglas. `role` siempre es `artist` al registrarse; el artista no puede cambiar permisos ni activarse por su cuenta.
-- `artists/{artistId}`: `active`, `name`. Para nuevos artistas sin ID asignado se usa el UID. Los perfiles existentes conservan su `artistId`. Las escrituras usan merge para preservar otros campos.
-- `contracts/{id}`: conserva campos del portal/bot (`title`, `artistId`, `artistIds`, `authorizedUids`, `status`, `contractUrl`, `signedAt`, `type`) y añade `active`, `invitationEmail`, `pageContent`, `pageRevision`. Al firmar: `signedBy`, `signedAtTimestamp`, `signature`, `releaseData`. Las nuevas versiones pueden incluir `sourceContractId`.
+El formulario no solicita números ni fotos de documentos de identidad. La representación se acredita mediante un PDF privado de hasta 150 KiB. Antes de contratar con un menor se debe coordinar la intervención de su representante legal. La casilla de declaración no sustituye la verificación. Quien administra el sello revisa los respaldos y la identidad antes de firmar con el nombre adulto especificado en las condiciones.
 
-## Activación coordinada
+La aceptación conserva el texto exacto en el idioma de la firma y los datos del anexo. Una vez firmado, se puede volver a abrir el documento para descargar una copia de texto. Los avisos nuevos de Formspree contienen referencia, enlace, tipo, revisión, fecha y estado, sin remitir nombres, anexos ni archivos. Una falla del aviso no invalida el registro.
 
-Estos cambios requieren publicar también los cambios del repositorio `LOWCUT-Records-Portal` y aplicar su `contract-profile.rules.fragment` a las reglas reales de Firestore. El fragmento reemplaza únicamente los matches de `users`, `artists` y `contracts`; no sustituye las reglas de las otras colecciones. No basta con agregar permisos nuevos dejando vigentes los antiguos permisos generales de edición de contratos firmados.
+## Compatibilidad
 
-El método Email/Password debe estar habilitado en Firebase Authentication. La generación automática de PDFs y Cloud Functions no forman parte de esta versión. No se cambian contratos ni cuentas reales mediante la publicación del código.
+Las versiones anteriores conservan su tipo, su texto aceptado y sus enlaces. Se mantienen los PDF históricos y el modo de solo lectura. La nueva versión del mismo acuerdo tiene otro identificador. Los documentos privados no deben subirse a GitHub.
 
-Los enlaces anteriores sin `?contract=ID` piden una invitación; cada nuevo contrato se abre desde su enlace individual generado por el portal. Los contratos anteriores con otros enlaces o PDFs siguen usando sus URLs existentes; no se migran automáticamente.
-
-## Dominio
-
-La página se sirve desde GitHub Pages con el dominio indicado en CNAME. Los enlaces del portal conservan los identificadores individuales.
-
-## Verificación
-
-`node --test profile-model.test.mjs` valida el autocompletado, los IDs existentes y el rechazo de invitaciones incorrectas, cuentas desactivadas y emails sin verificar. Las pruebas de reglas y permisos están en el repositorio del portal. No se han probado registros ni firmas contra el Firebase de producción.
-
-# Acuerdos de banda
-
-La página carga el tipo desde el contrato privado, no desde un parámetro de URL editable. `band_agreement` activa integrantes y representación, sin datos de un lanzamiento. La lectura conserva los acuerdos firmados. Los integrantes nuevos se guardan por nombre, uno por línea, sin número de documento. El visor recupera solo el nombre de los anexos anteriores y no modifica el original.
-
-Se requiere texto personalizado completo en español e inglés. La autorización PDF se guarda en el contrato privado (máximo 150 KiB); los avisos no envían su contenido ni los DNI de integrantes. El sello debe revisar la autorización antes de su aceptación.
-
-Coordinar la publicación con el portal y el fragmento de reglas de `LOWCUT-Records-Portal`. Antes de firmar acuerdos de banda, aplicar el fragmento actualizado del portal que valida los nombres sin DNI. No completar datos ficticios para satisfacer reglas antiguas. Los contratos ya firmados mantienen la copia aceptada y el anexo en modo lectura.
-
-Pruebas de lógica: `node --test *.test.mjs`. Las pruebas de reglas se ejecutan desde el repositorio del portal, con un proyecto ficticio en emulador; no usar contratos reales para las pruebas.
+Las reglas de Firestore se mantienen en `LOWCUT-Records-Portal`. Las pruebas de este repositorio se ejecutan con `node --test *.test.mjs`. Las pruebas locales usan cuentas ficticias.
 

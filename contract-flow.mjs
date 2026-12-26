@@ -1,20 +1,22 @@
+import {mountPartyForm,partner,nonRelease,roleFor,partyFields,downloadCopy} from './party-form.mjs?v=20261226a';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js';
 import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut,sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js';
 import {getFirestore,doc,getDoc,runTransaction,serverTimestamp,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js';
-import {mountAgreementForm} from './agreement-form.mjs?v=20261225';
+import {mountAgreementForm} from './agreement-form.mjs?v=20261226a';
 import {isBandAgreement} from './agreement-model.mjs?v=20261225';
-import {profileValues,profileDocuments,canSign} from './profile-model.mjs?v=20261225';
+import {profileValues,profileDocuments,canSign} from './profile-model.mjs?v=20261226a';
 import {registrationLink} from './invitation-link.mjs';
 import {mountProgress} from './progress.mjs';
 import {pickDraftData,DRAFT_FIELDS} from './draft-data.mjs?v=20261225';
 import {buttonBusy} from './interaction-ui.mjs';
-import {sendContractNotification} from './contract-notification.mjs?v=20261112-contracttypes1';
+import {sendContractNotification} from './contract-notification.mjs?v=20261226a';
 import {canCountersign,labelSignatureData} from './label-signature.mjs';
 import {dateKey,minimumReleaseDate,validReleaseDate} from './contract-dates.mjs';
 const app=initializeApp({apiKey:'AIzaSyDcLpCPu-3eNKtd3j8w51RdiqCvP6L8WlU',authDomain:'lowcut-artist-portal.firebaseapp.com',projectId:'lowcut-artist-portal',appId:'1:483516737605:web:0dc3012d3e1db7db39db2c'});
 const auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 const form=$('contractForm'),fields=$('contractFields'),msg=$('accountMessage');
-const agreementForm=mountAgreementForm(form);
+const agreementForm=mountAgreementForm(form),partyForm=mountPartyForm(form);
+$('signedCopy').onclick=()=>downloadCopy(loaded,contractId);
 mountProgress(form,$('progress'),$('progressLabel'));
 const contractId=new URLSearchParams(location.search).get('contract');
 const validId=contractId&&contractId.length<=200&&!contractId.includes('/');
@@ -37,7 +39,7 @@ function mode(value){
   $('invitationLink').disabled=!needsLink;$('accountPasswordConfirm').disabled=!register||needsLink;
   $('accountCreate').textContent=needsLink?'CONTINUAR CON MI INVITACIÓN':'CREAR MI CUENTA';
   accessHeading(register?'CREAR CUENTA':'INICIAR SESIÓN',register?'La misma cuenta te dará acceso al portal y a tus contratos.':'Usá tu cuenta de LOWCUT// Records para continuar.');
-  say(needsLink?'El registro de artistas se habilita con una invitación individual.':'');
+  say(needsLink?'El registro se habilita con una invitación individual.':'');
 }
 function showContract(text,editableProfile=false){gate(false);$('contractAccessStatus').textContent=text;$('editProfile').hidden=!editableProfile;}
 function loading(value){$('accessLoading').hidden=!value;$('accountPanel').setAttribute('aria-busy',String(value));}
@@ -45,7 +47,7 @@ function refreshDates(){
   if(loaded?.status==='signed')return;
   const minimum=minimumReleaseDate(new Date());$('signatureDate').value=dateKey();$('signatureDate').readOnly=true;
   const release=form.elements.release_date;
-  if(agreementForm.isBand()){release.setCustomValidity('');return;}
+  if(nonRelease(loaded)){release.setCustomValidity('');return;}
   release.min=minimum;
   const invalid=!!release.value&&!validReleaseDate(release.value,minimum);
   release.setCustomValidity(invalid?'Elegí una fecha de lanzamiento desde el '+minimum.split('-').reverse().join('/')+'.':'');
@@ -60,14 +62,14 @@ function editor(mode){
   form.dispatchEvent(new CustomEvent('contract-mode',{detail:mode}));
 }
 function error(e){console.error(e.code||e.message);say(e.code==='permission-denied'?'No hay permiso para esta invitación. Verificá el email de tu cuenta; si coincide, LOWCUT debe revisar las reglas de Firebase.':e.code?.startsWith('auth/')?'No se pudo completar el acceso. Revisá tus datos o volvé a iniciar sesión.':e.message||'No se pudo completar la operación.');}
-function resetAccess(){editor('loading');profile=null;loaded=null;$('labelActions').hidden=true;unsubscribe();unsubscribe=()=>{};}
+function resetAccess(){editor('loading');$('signedCopy').hidden=true;$('labelReview').checked=false;$('labelSignAccept').checked=false;$('labelSignerName').value='';form.reset();profile=null;loaded=null;$('labelActions').hidden=true;unsubscribe();unsubscribe=()=>{};}
 function prefill(p,a){
   const values=profileValues(auth.currentUser,p,a);$('profileName').value=values.name;
   for(const [key,value] of Object.entries({artist_name:values.name,main_artists:values.name,email:values.email}))form.elements[key].value=value;
   form.dispatchEvent(new Event('input',{bubbles:true}));
 }
 function renderContract(c){
-  if(isBandAgreement(c)&&(!c.pageContent?.es||!c.pageContent?.en))throw Error('LOWCUT debe completar el texto del acuerdo en ambos idiomas.');
+  if((nonRelease(c)||c.templateVersion)&&(!c.pageContent?.es||!c.pageContent?.en))throw Error('LOWCUT debe completar el texto del acuerdo en ambos idiomas.');
   const custom=!!(c.pageContent?.es||c.pageContent?.en);
   document.querySelector('.terms').style.display=custom?'none':'';
   for(const el of document.querySelectorAll('[data-contract-lang]')){
@@ -75,23 +77,26 @@ function renderContract(c){
     if(text){el.textContent=text;el.style.whiteSpace='pre-wrap';}
     else {el.innerHTML=defaults.get(lang);el.style.whiteSpace='';}
   }
-  if(c.title)form.elements.release_title.value=c.title;
-  agreementForm.configure(c,c.draftData||{});
+  if(c.templateVersion&&(!c.terms?.labelName||!c.terms?.labelCapacity||!c.terms?.labelAddress))throw Error('Faltan las condiciones de firma de LOWCUT.');
+  if(c.title&&!nonRelease(c))form.elements.release_title.value=c.title;
+  for(const item of document.querySelectorAll('#annexBox .annex-item:not(:has([data-annex]))'))item.hidden=custom;
+  agreementForm.configure(c,c.draftData||{});partyForm.configure(c,c.draftData||{});
   for(const key of DRAFT_FIELDS){if(form.elements[key]&&typeof c.draftData?.[key]==='string'&&c.draftData[key])form.elements[key].value=c.draftData[key];}
   refreshDates();
   form.dispatchEvent(new Event('input',{bubbles:true}));
 }
 function renderSavedSignature(c){
-  agreementForm.configure(c,c.releaseData||{});
+  agreementForm.configure(c,c.releaseData||{});partyForm.configure(c,c.releaseData||{});$('signedCopy').hidden=!c.templateVersion;
   if(c.signature?.acceptedText){for(const el of document.querySelectorAll('[data-contract-lang]')){el.textContent=c.signature.acceptedText;el.style.whiteSpace='pre-wrap';}}
   for(const [name,value] of Object.entries(c.releaseData||{})){const el=form.elements[name];if(!el)continue;if(el.type==='checkbox')el.checked=value==='Sí';else el.value=value;}
   form.dispatchEvent(new Event('input',{bubbles:true}));
 }
 function renderLabelSignature(c,admin){
   const signature=c.labelSignature;
+  $('reviewAuthority').hidden=!c.templateVersion;$('labelReview').required=!!c.templateVersion;
   $('labelSignatureDetails').textContent=signature
     ?'Firma del sello: '+signature.name+' · '+(signature.signedAtTimestamp?.toDate?.().toLocaleString('es-AR')||'Registrada')
-    :'Firma del sello pendiente. Un administrador autorizado puede firmar después de la aceptación del artista.';
+    :'Firma del sello pendiente. Un administrador autorizado puede firmar después de la aceptación de la contraparte.';
   $('labelActions').hidden=!(admin&&c.status==='signed'&&c.signature?.acceptedText);
   $('labelSigning').hidden=!canCountersign(c);
   $('labelState').textContent=signature?'FIRMA DEL SELLO REGISTRADA':c.active===false?'El contrato está desactivado. Habilitalo desde el portal para agregar la firma del sello.':'FIRMA DEL SELLO PENDIENTE';
@@ -121,10 +126,11 @@ async function loadAccount(user){
     const userSnap=await getDoc(doc(db,'users',user.uid));if(token!==generation)return;
     profile=userSnap.exists()?userSnap.data():null;
     const admin=profile?.role==='admin'&&profile.active===true;
-    if(profile&&(profile.active!==true||(!admin&&profile.role!=='artist')))throw Error('Esta cuenta no tiene acceso activo.');
+    if(profile&&(profile.active!==true||(!admin&&profile.role!==roleFor(loaded))))throw Error('Esta cuenta no tiene un perfil activo del tipo correspondiente al contrato.');
     let artist=null;
     if(profile?.archiveOnly===true && (loaded.status!=='signed'||!loaded.authorizedUids?.includes(user.uid)||!profile.archiveContractIds?.includes(contractId)))throw Error('Esta cuenta solo permite consultar contratos anteriores.');
-  if(profile?.artistId&&!profile.archiveOnly){const a=await getDoc(doc(db,'artists',profile.artistId));if(token!==generation)return;artist=a.exists()?a.data():null;if(artist?.active===false)throw Error('El perfil artístico está desactivado.');}
+  if(profile?.role==='partner')artist=profile;
+  else if(profile?.role==='artist'&&profile.artistId&&!profile.archiveOnly){const a=await getDoc(doc(db,'artists',profile.artistId));if(token!==generation)return;artist=a.exists()?a.data():null;if(artist?.active===false)throw Error('El perfil artístico está desactivado.');}
     if(!admin)prefill(profile||{},artist||{});
     else {
       let assigned={};
@@ -134,12 +140,12 @@ async function loadAccount(user){
     renderContract(loaded);
     renderLabelSignature(loaded,admin);
     if(loaded.status==='signed'){
-      renderSavedSignature(loaded);editor('signed');showContract((loaded.labelSignature?'FIRMADO POR AMBAS PARTES':'FIRMADO POR EL ARTISTA · FIRMA DEL SELLO PENDIENTE')+' · '+(loaded.signedAt||''));$('profileSave').disabled=true;
+      renderSavedSignature(loaded);editor('signed');showContract((loaded.labelSignature?'FIRMADO POR AMBAS PARTES':'FIRMADO POR LA CONTRAPARTE · FIRMA DEL SELLO PENDIENTE')+' · '+(loaded.signedAt||''));$('profileSave').disabled=true;
       unsubscribe=onSnapshot(doc(db,'contracts',contractId),s=>{if(token!==generation||!s.exists())return;loaded=s.data();renderLabelSignature(loaded,admin);},e=>error(e));return;
     }
-    if(admin){editor('draft');showContract('VISTA ADMIN · Completá los datos y usá «Guardar datos del contrato». La firma corresponde al artista.');$('profileSave').disabled=true;return;}
+    if(admin){editor('draft');showContract('VISTA ADMIN · Completá los datos y usá «Guardar datos del contrato». La firma corresponde a la cuenta invitada.');$('profileSave').disabled=true;return;}
     if(!canSign(loaded,user.uid,user.email))throw Error('La invitación está desactivada o corresponde a otra cuenta.');
-    if(!(profile&&artist?.active===true)){accessHeading('COMPLETÁ TU PERFIL','Tu nombre artístico se completará en el contrato y en el portal.');$('profileEditor').hidden=false;say('Guardá tu perfil para continuar.');}
+    if(!(profile&&artist?.active===true)){accessHeading('COMPLETÁ TU PERFIL',partner(loaded)?'Ingresá el nombre del medio, proyecto o partner.':'Tu nombre artístico se completará en el contrato y en el portal.');$('profileEditor').hidden=false;say('Guardá tu perfil para continuar.');}
     else {editor('artist');showContract((artist.name||profile.name)+' · '+user.email,true);}
     // Availability changes lock the form immediately. The transaction also checks at signing time.
     const seenRevision=loaded.pageRevision||1;
@@ -169,7 +175,7 @@ $('accountVerify').addEventListener('click',async()=>{buttonBusy($('accountVerif
 $('accountRefresh').addEventListener('click',async()=>{buttonBusy($('accountRefresh'),true,'VERIFICANDO EMAIL…');try{await auth.currentUser.reload();await auth.currentUser.getIdToken(true);await loadAccount(auth.currentUser);}catch(e){error(e);}finally{buttonBusy($('accountRefresh'),false);}});
 async function logout(){++generation;resetAccess();form.reset();$('profileName').value='';await signOut(auth);}
 $('accountLogout').addEventListener('click',logout);$('stripLogout').addEventListener('click',logout);
-$('editProfile').addEventListener('click',()=>{if(profile?.archiveOnly)return;gate(true);$('profileEditor').hidden=false;accessHeading('TU PERFIL','Podés corregir tu nombre artístico antes de continuar.');say('');window.scrollTo(0,0);});
+$('editProfile').addEventListener('click',()=>{if(profile?.archiveOnly)return;gate(true);$('profileEditor').hidden=false;accessHeading('TU PERFIL','Podés corregir el nombre de tu perfil antes de continuar.');say('');window.scrollTo(0,0);});
 $('profileSave').addEventListener('click',async()=>{
   if(busy||!validId)return;const user=auth.currentUser;if(!user?.emailVerified)return;busy=true;buttonBusy($('profileSave'),true,'GUARDANDO PERFIL…');fields.disabled=true;
   try{
@@ -178,7 +184,7 @@ $('profileSave').addEventListener('click',async()=>{
       const u=doc(db,'users',user.uid),c=await tx.get(doc(db,'contracts',contractId)),p=await tx.get(u);
       if(!c.exists())throw Error('La invitación no existe.');
       const values=profileDocuments(user,p.exists()?p.data():null,c.data(),contractId,name);
-      tx.set(u,values.user,{merge:true});tx.set(doc(db,'artists',values.artistId),values.artist,{merge:true});
+      tx.set(u,values.user,{merge:true});if(values.artist)tx.set(doc(db,'artists',values.artistId),values.artist,{merge:true});
       tx.update(doc(db,'contracts',contractId),{artistId:values.artistId,artistIds:[values.artistId],authorizedUids:[...new Set([...(c.data().authorizedUids||[]),user.uid])],updatedAt:serverTimestamp()});
     });
     if(auth.currentUser?.uid===user.uid)await loadAccount(user);
@@ -186,8 +192,10 @@ $('profileSave').addEventListener('click',async()=>{
 });
 $('saveDraft').addEventListener('click',async()=>{
   if(busy||editorMode!=='draft')return;const user=auth.currentUser;if(!user)return;
-  refreshDates();if(form.elements.release_date.value&&!form.elements.release_date.reportValidity())return;
-  let values;try{values=pickDraftData(agreementForm.collect(Object.fromEntries(new FormData(form))));}catch(e){say(e.message);return;}
+  refreshDates();if(!nonRelease(loaded)&&form.elements.release_date.value&&!form.elements.release_date.reportValidity())return;
+  let values;try{const collected=partyForm.collect(agreementForm.collect(Object.fromEntries(new FormData(form))));
+    values=pickDraftData(collected);
+    if(loaded.templateVersion)for(const key of partyFields)values[key]=collected[key]||'';}catch(e){say(e.message);return;}
   if(values.email&&!form.elements.email.validity.valid){form.elements.email.reportValidity();return;}
   busy=true;buttonBusy($('saveDraft'),true,'GUARDANDO DATOS…');
   try{
@@ -196,9 +204,10 @@ $('saveDraft').addEventListener('click',async()=>{
       if(!u.exists()||u.data().role!=='admin'||u.data().active!==true)throw Error('Se requiere acceso de administrador.');
       if(!snap.exists()||snap.data().status==='signed')throw Error('Este contrato ya no admite cambios. Recargá la página.');
       if((snap.data().type||'release_contract')!==(loaded.type||'release_contract'))throw Error('El tipo de contrato cambió. Recargá la página.');
-      tx.update(ref,{draftData:values,title:agreementForm.isBand()?snap.data().title:(values.release_title||snap.data().title),updatedAt:serverTimestamp()});
+      if((snap.data().pageRevision||1)!==(loaded.pageRevision||1))throw Error('Se actualizó el contrato. Recargá la página.');
+      tx.update(ref,{draftData:values,title:nonRelease(snap.data())?snap.data().title:(values.release_title||snap.data().title),pageRevision:(snap.data().pageRevision||1)+1,updatedAt:serverTimestamp()});
     });
-    say('DATOS GUARDADOS · El artista los verá al abrir su contrato.');
+    loaded.pageRevision=(loaded.pageRevision||1)+1;say('DATOS GUARDADOS · La contraparte los verá al abrir su contrato.');
   }catch(e){error(e);}finally{busy=false;buttonBusy($('saveDraft'),false);}
 });
 $('labelSignatureForm').addEventListener('submit',async event=>{
@@ -211,6 +220,7 @@ $('labelSignatureForm').addEventListener('submit',async event=>{
       const ref=doc(db,'contracts',contractId),snap=await tx.get(ref),p=await tx.get(doc(db,'users',user.uid));
       if(!p.exists()||p.data().active!==true||p.data().role!=='admin')throw Error('Se requiere una cuenta admin activa.');
       if(!snap.exists()||!canCountersign(snap.data()))throw Error('El contrato ya tiene firma del sello o no está habilitado para firmar.');
+      if(snap.data().templateVersion&&(data.name!==snap.data().terms.labelName||!$('labelReview').checked))throw Error('Verificá las autorizaciones y usá el nombre legal del firmante de LOWCUT indicado en las condiciones.');
       tx.update(ref,{labelSignature:{...data,signedAtTimestamp:serverTimestamp()},updatedAt:serverTimestamp()});
     });
     await loadAccount(user);await notifySavedContract('label',$('notificationStatus'));
@@ -224,11 +234,12 @@ form.addEventListener('submit',async e=>{
   refreshDates();
   if(!form.checkValidity()){form.reportValidity();return;}
   const user=auth.currentUser;if(!user?.emailVerified)return;
-  let values;try{values=agreementForm.collect(Object.fromEntries(new FormData(form)),true);}catch(e){$('formError').textContent=e.message;return;}
+  let values;try{values=partyForm.collect(agreementForm.collect(Object.fromEntries(new FormData(form)),true));}catch(e){$('formError').textContent=e.message;return;}
   if(values.legal_name.length>150||values.electronic_signature.length>150){$('formError').textContent='El nombre legal admite hasta 150 caracteres.';return;}
   if(values.electronic_signature.trim()!==values.legal_name.trim()){$('formError').textContent='La firma debe coincidir con tu nombre legal.';return;}
   const lang=document.documentElement.lang==='en'?'en':'es';
-  const acceptedText=document.querySelector('[data-contract-lang="'+lang+'"]').innerText;
+  const displayed=document.querySelector('[data-contract-lang="'+lang+'"]');
+  const acceptedText=loaded.pageContent?.[lang]?displayed.textContent:displayed.innerText;
   const revision=loaded.pageRevision||1;
   busy=true;buttonBusy($('submitBtn'),true,'GUARDANDO FIRMA…');$('formError').textContent='';
   try{
@@ -236,12 +247,15 @@ form.addEventListener('submit',async e=>{
       const ref=doc(db,'contracts',contractId),snap=await tx.get(ref),u=await tx.get(doc(db,'users',user.uid));
       if(!snap.exists()||!canSign(snap.data(),user.uid,user.email))throw Error('La invitación ya no está disponible.');
       const c=snap.data(),p=u.data();
-      if(isBandAgreement(c)!==agreementForm.isBand())throw Error('El tipo de contrato cambió. Recargá y revisá la nueva versión.');
-      if(isBandAgreement(c)&&(!c.pageContent?.es||!c.pageContent?.en))throw Error('El sello debe completar ambos idiomas del acuerdo antes de firmar.');
+      if(c.type!==loaded.type||c.templateVersion!==loaded.templateVersion||isBandAgreement(c)!==agreementForm.isBand())throw Error('El tipo de contrato cambió. Recargá y revisá la nueva versión.');
+      if((nonRelease(c)||c.templateVersion)&&(!c.pageContent?.es||!c.pageContent?.en))throw Error('El sello debe completar ambos idiomas del acuerdo antes de firmar.');
       if(p?.archiveOnly===true)throw Error('Esta cuenta está en modo de solo lectura.');
-      if(!p||p.active!==true||p.role!=='artist')throw Error('Completá tu perfil antes de firmar.');
-      const artist=await tx.get(doc(db,'artists',p.artistId));
-      if(!artist.exists()||artist.data().active!==true)throw Error('Tu perfil artístico no está activo.');
+      if(!p||p.active!==true||p.role!==roleFor(c))throw Error('Completá tu perfil antes de firmar.');
+      if(!partner(c)){
+        const artist=await tx.get(doc(db,'artists',p.artistId));
+        if(!artist.exists()||artist.data().active!==true)throw Error('Tu perfil artístico no está activo.');
+      }
+      if(c.pageContent?.[lang]&&c.pageContent[lang]!==acceptedText)throw Error('El texto cambió. Volvé a abrir el contrato.');
       if((c.pageRevision||1)!==revision)throw Error('El texto cambió. Recargá y revisá la nueva versión.');
       tx.update(ref,{status:'signed',artistId:p.artistId,artistIds:[p.artistId],authorizedUids:[...new Set([...(c.authorizedUids||[]),user.uid])],signedAt:values.signature_date,signedAtTimestamp:serverTimestamp(),signedBy:user.uid,
         signature:{name:values.electronic_signature,legalName:values.legal_name,email:user.email,contactEmail:values.email,language:lang,acceptedText,pageRevision:revision},releaseData:values,updatedAt:serverTimestamp()});
@@ -258,4 +272,3 @@ form.addEventListener('submit',async e=>{
 form.elements.release_date.addEventListener('input',refreshDates);
 window.addEventListener('focus',refreshDates);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDates();});
-
